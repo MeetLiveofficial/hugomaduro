@@ -138,6 +138,9 @@ class FirebaseNotificationManager {
       notificationId = message.messageId;
 
       final type = message.data['type'];
+      if (type == 'online_arrival') {
+        return;
+      }
       final data = message.data['notification_data'] ?? '';
 
       if (type == NotificationType.chat.type) {

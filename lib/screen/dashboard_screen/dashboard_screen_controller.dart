@@ -75,6 +75,8 @@ class DashboardScreenController extends BaseController with GetSingleTickerProvi
   RxInt callsUnReadCount = 0.obs;
 
   StreamSubscription? _unReadCountSubscription;
+  AppLifecycleListener? _appLifecycle;
+  bool _appInForeground = true;
   late Animation<double> scaleAnimation;
   User? user = SessionManager.instance.getUser();
 
@@ -289,16 +291,31 @@ class DashboardScreenController extends BaseController with GetSingleTickerProvi
 
   void startCacheCleanupScheduler() {
     _heartbeatTimer?.cancel();
+    _bindAppLifecycle();
     if (!SessionManager.instance.isLogin()) return;
-    UserService.instance.updateLastUsedAt();
+    UserService.instance.updateLastUsedAt(inForeground: _appInForeground);
     // Heartbeat frecuente para que ACTIVE/INACTIVE no parpadee.
     _heartbeatTimer = Timer.periodic(const Duration(minutes: 2), (_) {
       if (!SessionManager.instance.isLogin() ||
           !SessionManager.instance.hasAuthToken) {
         return;
       }
-      UserService.instance.updateLastUsedAt();
+      UserService.instance.updateLastUsedAt(inForeground: _appInForeground);
     });
+  }
+
+  void _bindAppLifecycle() {
+    _appLifecycle ??= AppLifecycleListener(
+      onResume: () => _onForegroundChanged(true),
+      onShow: () => _onForegroundChanged(true),
+      onPause: () => _onForegroundChanged(false),
+      onHide: () => _onForegroundChanged(false),
+    );
+  }
+
+  void _onForegroundChanged(bool inForeground) {
+    _appInForeground = inForeground;
+    UserService.instance.updateLastUsedAt(inForeground: inForeground);
   }
 
   /// Detiene polls/timers (llamar en logout aunque GetX tarde en onClose).
@@ -309,6 +326,8 @@ class DashboardScreenController extends BaseController with GetSingleTickerProvi
     _incomingCallPollTimer = null;
     _heartbeatTimer?.cancel();
     _heartbeatTimer = null;
+    _appLifecycle?.dispose();
+    _appLifecycle = null;
     _unReadCountSubscription?.cancel();
     _unReadCountSubscription = null;
   }

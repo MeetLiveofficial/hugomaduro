@@ -31,6 +31,9 @@ String? _bootError;
 Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   Loggers.success("Handling a background message: ${message.data}");
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+  if (message.data['type'] == 'online_arrival') {
+    return;
+  }
   if (AppPlatform.isIOS) {
     FirebaseNotificationManager.instance.showNotification(message);
   }

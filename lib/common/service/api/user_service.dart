@@ -551,13 +551,18 @@ class UserService {
     return response.data ?? [];
   }
 
-  Future<void> updateLastUsedAt() async {
+  Future<void> updateLastUsedAt({bool? inForeground}) async {
     if (!SessionManager.instance.isLogin() ||
         !SessionManager.instance.hasAuthToken) {
       return;
     }
     try {
-      await ApiService.instance.call(url: WebService.user.updateLastUsedAt);
+      await ApiService.instance.call(
+        url: WebService.user.updateLastUsedAt,
+        param: inForeground == null
+            ? null
+            : {'app_in_foreground': inForeground ? '1' : '0'},
+      );
       final user = SessionManager.instance.getUser();
       if (user != null) {
         user.isActive = 1;

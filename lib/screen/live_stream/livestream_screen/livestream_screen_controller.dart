@@ -568,7 +568,7 @@ class LivestreamScreenController extends BaseController {
         unawaited(_broadcastJoin());
       }
       // Mantener presencia ACTIVE mientras el LIVE sigue abierto.
-      unawaited(UserService.instance.updateLastUsedAt());
+      unawaited(UserService.instance.updateLastUsedAt(inForeground: true));
       mediaReady.value = true;
       if (liveKit == null || liveKit!.isConnected.value != true) {
         if (statusMessage.value.isEmpty) {
@@ -1119,7 +1119,7 @@ class LivestreamScreenController extends BaseController {
       if (_lastPresenceHeartbeat == null ||
           now.difference(_lastPresenceHeartbeat!).inSeconds >= 30) {
         _lastPresenceHeartbeat = now;
-        unawaited(UserService.instance.updateLastUsedAt());
+        unawaited(UserService.instance.updateLastUsedAt(inForeground: true));
       }
       final payload =
           await LiveSessionService.instance.fetchSession(roomId: roomId);
