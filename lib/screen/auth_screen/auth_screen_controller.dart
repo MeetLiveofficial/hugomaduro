@@ -239,6 +239,21 @@ class AuthScreenController extends BaseController {
     return !today.isBefore(eighteenthBirthday);
   }
 
+  /// Token real de Firebase si el teléfono lo da a tiempo. Si no, un marcador
+  /// para no frenar el login; el panel lo descarta y el dashboard lo reintenta.
+  Future<String> _deviceTokenForAuth() async {
+    try {
+      await FirebaseAppHelper.ensureInitialized();
+      final token = await FirebaseNotificationManager.instance
+          .usablePushToken()
+          .timeout(const Duration(seconds: 5));
+      if (token != null && token.isNotEmpty) return token;
+    } catch (e) {
+      Loggers.warning('device token: $e');
+    }
+    return 'krimson_android_${DateTime.now().millisecondsSinceEpoch}';
+  }
+
   Future<void> onLogin() async {
     final email = emailController.text.trim();
     final password = passwordController.text.trim();
@@ -252,9 +267,7 @@ class AuthScreenController extends BaseController {
 
     showLoader(barrierDismissible: true);
     try {
-      // Login = Laravel. Firebase NO bloquea (chat se conecta después).
-      final deviceToken =
-          'krimson_android_${DateTime.now().millisecondsSinceEpoch}';
+      final deviceToken = await _deviceTokenForAuth();
 
       final data = await UserService.instance
           .logInFakeUser(
@@ -302,6 +315,7 @@ class AuthScreenController extends BaseController {
         final ok = await FirebaseAppHelper.ensureInitialized();
         if (ok) {
           await _ensureFirebaseAuthForChat(email, password);
+          await FirebaseNotificationManager.instance.publishPushToken();
         }
       });
     } catch (e, st) {
@@ -356,9 +370,7 @@ class AuthScreenController extends BaseController {
     final linkingGuest = GuestGate.isAnonymous;
     showLoader(barrierDismissible: true);
     try {
-      // Registro = Laravel. Sin esperar Firebase/FCM.
-      final deviceToken =
-          'krimson_android_${DateTime.now().millisecondsSinceEpoch}';
+      final deviceToken = await _deviceTokenForAuth();
 
       final lang = selectedLanguage.value.trim().toLowerCase();
       await SessionManager.instance.setLang(lang, syncRemote: false);
@@ -411,6 +423,7 @@ class AuthScreenController extends BaseController {
         final ok = await FirebaseAppHelper.ensureInitialized();
         if (ok) {
           await _createOrSignInFirebase(email, password, displayName: fullName);
+          await FirebaseNotificationManager.instance.publishPushToken();
         }
       });
     } catch (e) {
@@ -434,8 +447,7 @@ class AuthScreenController extends BaseController {
 
     showLoader(barrierDismissible: true);
     try {
-      final deviceToken =
-          'krimson_android_${DateTime.now().millisecondsSinceEpoch}';
+      final deviceToken = await _deviceTokenForAuth();
       final lang = SessionManager.instance.getLang();
       final data = await UserService.instance
           .logInAnonymousUser(
@@ -468,6 +480,7 @@ class AuthScreenController extends BaseController {
           try {
             await FirebaseAuth.instance.signInAnonymously();
           } catch (_) {}
+          await FirebaseNotificationManager.instance.publishPushToken();
         }
       });
     } catch (e, st) {
@@ -496,8 +509,7 @@ class AuthScreenController extends BaseController {
 
     showLoader(barrierDismissible: true);
     try {
-      final deviceToken =
-          'krimson_android_${DateTime.now().millisecondsSinceEpoch}';
+      final deviceToken = await _deviceTokenForAuth();
       final lang = SessionManager.instance.getLang();
 
       if (hasStoredSession() &&
@@ -575,6 +587,7 @@ class AuthScreenController extends BaseController {
           try {
             await FirebaseAuth.instance.signInAnonymously();
           } catch (_) {}
+          await FirebaseNotificationManager.instance.publishPushToken();
         }
       });
     } catch (e, st) {
@@ -672,13 +685,7 @@ class AuthScreenController extends BaseController {
       showSnackBar(LKey.somethingWentWrong.tr);
       return null;
     }
-    String deviceToken =
-        (await FirebaseNotificationManager.instance.getNotificationToken()) ??
-            '';
-    if (deviceToken.isEmpty) {
-      deviceToken =
-          'krimson_android_${DateTime.now().millisecondsSinceEpoch}';
-    }
+    final deviceToken = await _deviceTokenForAuth();
 
     final data = await UserService.instance.logInUser(
       identity: identity,

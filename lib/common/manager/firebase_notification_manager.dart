@@ -111,6 +111,7 @@ class FirebaseNotificationManager {
     }
 
     subscribeToTopic();
+    _hookTokenRefresh();
 
     var initializationSettingsAndroid = const AndroidInitializationSettings('@mipmap/ic_launcher');
 
@@ -551,6 +552,64 @@ class FirebaseNotificationManager {
     } catch (e) {
       Loggers.error('Failed to handle user notification: $e');
     }
+  }
+
+  bool _refreshHooked = false;
+
+  String? _realFcmToken(String? raw) {
+    final token = (raw ?? '').trim();
+    if (token.length < 80) return null;
+    final lower = token.toLowerCase();
+    if (lower.startsWith('krimson') ||
+        lower.startsWith('demo_') ||
+        lower.startsWith('withdraw_test') ||
+        lower.startsWith('agency_seed') ||
+        lower == 'null') {
+      return null;
+    }
+    return token;
+  }
+
+  /// Token FCM real de este teléfono. Null si Firebase no lo entrega.
+  Future<String?> usablePushToken() async {
+    if (kIsWeb || Firebase.apps.isEmpty) return null;
+    try {
+      if (AppPlatform.isAndroid) {
+        await flutterLocalNotificationsPlugin
+            .resolvePlatformSpecificImplementation<
+                AndroidFlutterLocalNotificationsPlugin>()
+            ?.requestNotificationsPermission();
+      }
+      await firebaseMessaging.requestPermission(
+          alert: true, badge: false, sound: true);
+      final token = await firebaseMessaging.getToken();
+      return _realFcmToken(token);
+    } catch (e) {
+      Loggers.error('usablePushToken: $e');
+      return null;
+    }
+  }
+
+  void _hookTokenRefresh() {
+    if (_refreshHooked || kIsWeb || Firebase.apps.isEmpty) return;
+    _refreshHooked = true;
+    firebaseMessaging.onTokenRefresh.listen((token) {
+      final usable = _realFcmToken(token);
+      if (usable == null) return;
+      UserService.instance.syncDeviceToken(usable);
+    });
+  }
+
+  /// Pide el token del teléfono y lo guarda en la cuenta ya iniciada.
+  Future<void> publishPushToken() async {
+    if (!SessionManager.instance.isLogin() ||
+        !SessionManager.instance.hasAuthToken) {
+      return;
+    }
+    _hookTokenRefresh();
+    final token = await usablePushToken();
+    if (token == null) return;
+    await UserService.instance.syncDeviceToken(token);
   }
 
   Future<String?> getNotificationToken() async {

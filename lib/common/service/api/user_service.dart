@@ -1,6 +1,7 @@
 import 'package:image_picker/image_picker.dart';
 import 'package:krimson/common/controller/base_controller.dart';
 import 'package:krimson/common/controller/firebase_firestore_controller.dart';
+import 'package:krimson/common/manager/logger.dart';
 import 'package:krimson/common/manager/session_manager.dart';
 import 'package:krimson/common/service/api/api_service.dart';
 import 'package:krimson/common/service/utils/params.dart';
@@ -549,6 +550,25 @@ class UserService {
       fromJson: BlockUserModel.fromJson,
     );
     return response.data ?? [];
+  }
+
+  Future<void> syncDeviceToken(String token) async {
+    final value = token.trim();
+    if (value.length < 80 || value.toLowerCase().startsWith('krimson')) {
+      return;
+    }
+    if (!SessionManager.instance.isLogin() ||
+        !SessionManager.instance.hasAuthToken) {
+      return;
+    }
+    try {
+      await ApiService.instance.call(
+        url: WebService.user.updateUserDetails,
+        param: {Params.deviceToken: value},
+      );
+    } catch (e) {
+      Loggers.error('syncDeviceToken: $e');
+    }
   }
 
   Future<void> updateLastUsedAt({bool? inForeground}) async {

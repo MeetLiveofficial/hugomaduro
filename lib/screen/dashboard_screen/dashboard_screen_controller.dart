@@ -130,6 +130,9 @@ class DashboardScreenController extends BaseController with GetSingleTickerProvi
       }
     }
 
+    // Guarda el token real de este teléfono en la cuenta abierta.
+    unawaited(FirebaseNotificationManager.instance.publishPushToken());
+
     // Run below in parallel
     _fetchLanguageFromUser();
     _fetchUnReadCount();
