@@ -111,9 +111,7 @@ class DashboardScreenController extends BaseController with GetSingleTickerProvi
     super.onReady();
     SubscriptionManager.shared.subscriptionListener();
 
-    if (useFirebase) {
-      await FirebaseAppHelper.ensureInitialized();
-    }
+    await FirebaseAppHelper.ensureInitialized();
     // Cache local de usuarios de chat/live (funciona sin Firestore).
     if (!Get.isRegistered<FirebaseFirestoreController>()) {
       Get.put(FirebaseFirestoreController());

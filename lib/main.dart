@@ -114,6 +114,7 @@ Future<void> _bootstrap() async {
     if (FirebaseAppHelper.isReady && !kIsWeb) {
       FirebaseMessaging.onBackgroundMessage(
           _firebaseMessagingBackgroundHandler);
+      unawaited(FirebaseNotificationManager.instance.publishPushToken());
     } else if (!FirebaseAppHelper.isReady) {
       Loggers.error(
           'Firebase no inicializado: ${FirebaseAppHelper.lastError}');

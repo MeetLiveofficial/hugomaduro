@@ -9,6 +9,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:get/get.dart';
 import 'package:get_storage/get_storage.dart';
 import 'package:krimson/common/manager/app_role.dart';
+import 'package:krimson/common/manager/firebase_app_helper.dart';
 import 'package:krimson/common/manager/logger.dart';
 import 'package:krimson/common/manager/session_manager.dart' show SessionManager;
 import 'package:krimson/common/service/api/call_service.dart';
@@ -51,13 +52,21 @@ void notificationTapBackground(NotificationResponse notificationResponse) {
 }
 
 class FirebaseNotificationManager {
-  FirebaseNotificationManager._() {
+  FirebaseNotificationManager._();
+
+  bool _fcmStarted = false;
+  Future<void>? _publishing;
+
+  /// Arranca FCM cuando Firebase ya existe. La primera llamada puede llegar
+  /// antes de initializeApp; en ese caso se reintenta al publicar el token.
+  Future<void> ensureFcmStarted() async {
+    if (_fcmStarted || kIsWeb) return;
     if (Firebase.apps.isEmpty) {
-      Loggers.error(
-          'FCM skipped: Firebase.initializeApp() no se ejecutó todavía');
-      return;
+      final ready = await FirebaseAppHelper.ensureInitialized();
+      if (!ready && Firebase.apps.isEmpty) return;
     }
-    init();
+    _fcmStarted = true;
+    await init();
   }
 
   static final instance = FirebaseNotificationManager._();
@@ -91,11 +100,12 @@ class FirebaseNotificationManager {
 
   String? notificationId;
 
-  void init() async {
+  Future<void> init() async {
     if (kIsWeb) {
       return;
     }
     if (Firebase.apps.isEmpty) {
+      _fcmStarted = false;
       Loggers.error('FCM init abort: no Firebase app');
       return;
     }
@@ -601,15 +611,36 @@ class FirebaseNotificationManager {
   }
 
   /// Pide el token del teléfono y lo guarda en la cuenta ya iniciada.
-  Future<void> publishPushToken() async {
+  /// Espera a Firebase: con la sesión restaurada el dashboard abre antes
+  /// de que initializeApp termine, y un intento único se quedaba sin token.
+  Future<void> publishPushToken() {
+    final current = _publishing;
+    if (current != null) return current;
+    final run = _publishPushToken();
+    _publishing = run;
+    return run.whenComplete(() {
+      if (identical(_publishing, run)) _publishing = null;
+    });
+  }
+
+  Future<void> _publishPushToken() async {
+    if (kIsWeb) return;
     if (!SessionManager.instance.isLogin() ||
         !SessionManager.instance.hasAuthToken) {
       return;
     }
+    await ensureFcmStarted();
+    if (Firebase.apps.isEmpty) return;
     _hookTokenRefresh();
-    final token = await usablePushToken();
-    if (token == null) return;
-    await UserService.instance.syncDeviceToken(token);
+    for (var attempt = 0; attempt < 4; attempt++) {
+      final token = await usablePushToken();
+      if (token != null) {
+        await UserService.instance.syncDeviceToken(token);
+        return;
+      }
+      await Future<void>.delayed(Duration(seconds: 2 + attempt));
+    }
+    Loggers.error('publishPushToken: Firebase no entregó token');
   }
 
   Future<String?> getNotificationToken() async {
