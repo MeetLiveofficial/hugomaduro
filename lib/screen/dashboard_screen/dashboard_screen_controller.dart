@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart' as firebase_auth;
 import 'package:firebase_core/firebase_core.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
@@ -294,14 +293,14 @@ class DashboardScreenController extends BaseController with GetSingleTickerProvi
     _heartbeatTimer?.cancel();
     _bindAppLifecycle();
     if (!SessionManager.instance.isLogin()) return;
-    UserService.instance.updateLastUsedAt(inForeground: _appInForeground);
+    _sendHeartbeat();
     // Heartbeat frecuente para que ACTIVE/INACTIVE no parpadee.
     _heartbeatTimer = Timer.periodic(const Duration(minutes: 2), (_) {
       if (!SessionManager.instance.isLogin() ||
           !SessionManager.instance.hasAuthToken) {
         return;
       }
-      UserService.instance.updateLastUsedAt(inForeground: _appInForeground);
+      _sendHeartbeat();
     });
   }
 
@@ -316,7 +315,16 @@ class DashboardScreenController extends BaseController with GetSingleTickerProvi
 
   void _onForegroundChanged(bool inForeground) {
     _appInForeground = inForeground;
-    UserService.instance.updateLastUsedAt(inForeground: inForeground);
+    _sendHeartbeat();
+  }
+
+  void _sendHeartbeat() {
+    unawaited(UserService.instance.updateLastUsedAt(
+      inForeground: _appInForeground,
+      onMissingPushToken: () {
+        unawaited(FirebaseNotificationManager.instance.publishPushToken());
+      },
+    ));
   }
 
   /// Detiene polls/timers (llamar en logout aunque GetX tarde en onClose).

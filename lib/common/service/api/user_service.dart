@@ -552,37 +552,49 @@ class UserService {
     return response.data ?? [];
   }
 
-  Future<void> syncDeviceToken(String token) async {
+  Future<bool> syncDeviceToken(String token) async {
     final value = token.trim();
     if (value.length < 80 || value.toLowerCase().startsWith('krimson')) {
-      return;
+      return false;
     }
     if (!SessionManager.instance.isLogin() ||
         !SessionManager.instance.hasAuthToken) {
-      return;
+      return false;
     }
     try {
-      await ApiService.instance.call(
+      final response = await ApiService.instance.call<Map<String, dynamic>>(
         url: WebService.user.updateUserDetails,
         param: {Params.deviceToken: value},
       );
+      return _isOk(response['status']);
     } catch (e) {
       Loggers.error('syncDeviceToken: $e');
+      return false;
     }
   }
 
-  Future<void> updateLastUsedAt({bool? inForeground}) async {
+  Future<void> updateLastUsedAt({bool? inForeground, void Function()? onMissingPushToken}) async {
     if (!SessionManager.instance.isLogin() ||
         !SessionManager.instance.hasAuthToken) {
       return;
     }
     try {
-      await ApiService.instance.call(
+      final session = SessionManager.instance.getAuthToken();
+      final response = await ApiService.instance.call<Map<String, dynamic>>(
         url: WebService.user.updateLastUsedAt,
         param: inForeground == null
             ? null
             : {'app_in_foreground': inForeground ? '1' : '0'},
       );
+      if (session != SessionManager.instance.getAuthToken() ||
+          !_isOk(response['status'])) {
+        return;
+      }
+      final data = response['data'];
+      if (inForeground == true && data is Map &&
+          data['push_token_registered'] == false) {
+        onMissingPushToken?.call();
+      }
       final user = SessionManager.instance.getUser();
       if (user != null) {
         user.isActive = 1;

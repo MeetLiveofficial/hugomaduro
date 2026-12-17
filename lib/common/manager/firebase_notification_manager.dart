@@ -4,7 +4,6 @@ import 'dart:convert';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:get/get.dart';
 import 'package:get_storage/get_storage.dart';
@@ -30,7 +29,6 @@ import 'package:krimson/screen/call_screen/video_call_screen.dart';
 import 'package:krimson/screen/chat_screen/chat_screen.dart';
 import 'package:krimson/screen/chat_screen/chat_screen_controller.dart';
 import 'package:krimson/screen/dashboard_screen/dashboard_screen_controller.dart';
-import 'package:krimson/screen/live_stream/livestream_screen/livestream_screen_controller.dart';
 import 'package:krimson/screen/live_stream/livestream_screen/widget/live_invite_dialog.dart';
 import 'package:krimson/screen/live_stream/livestream_screen/widget/live_battle_invite_dialog.dart';
 import 'package:krimson/screen/message_screen/message_screen_controller.dart';
@@ -584,14 +582,7 @@ class FirebaseNotificationManager {
   Future<String?> usablePushToken() async {
     if (kIsWeb || Firebase.apps.isEmpty) return null;
     try {
-      if (AppPlatform.isAndroid) {
-        await flutterLocalNotificationsPlugin
-            .resolvePlatformSpecificImplementation<
-                AndroidFlutterLocalNotificationsPlugin>()
-            ?.requestNotificationsPermission();
-      }
-      await firebaseMessaging.requestPermission(
-          alert: true, badge: false, sound: true);
+      // init() handles permission prompts once. Recovery must be silent.
       final token = await firebaseMessaging.getToken();
       return _realFcmToken(token);
     } catch (e) {
@@ -629,18 +620,24 @@ class FirebaseNotificationManager {
         !SessionManager.instance.hasAuthToken) {
       return;
     }
-    await ensureFcmStarted();
+    final session = SessionManager.instance.getAuthToken();
+    try {
+      await ensureFcmStarted();
+    } catch (e) {
+      Loggers.error('FCM init: $e');
+    }
     if (Firebase.apps.isEmpty) return;
     _hookTokenRefresh();
     for (var attempt = 0; attempt < 4; attempt++) {
       final token = await usablePushToken();
-      if (token != null) {
-        await UserService.instance.syncDeviceToken(token);
+      if (session != SessionManager.instance.getAuthToken()) return;
+      if (token != null && await UserService.instance.syncDeviceToken(token)) {
         return;
       }
+      if (attempt == 3) break;
       await Future<void>.delayed(Duration(seconds: 2 + attempt));
     }
-    Loggers.error('publishPushToken: Firebase no entregó token');
+    Loggers.error('publishPushToken: no se pudo registrar el dispositivo');
   }
 
   Future<String?> getNotificationToken() async {
@@ -658,7 +655,6 @@ class FirebaseNotificationManager {
         Loggers.error('getNotificationToken: Firebase not initialized');
       } else {
         String? token = await firebaseMessaging.getToken();
-        Loggers.info('DeviceToken $token');
         if (token != null && token.isNotEmpty) return token;
       }
     } catch (e) {
