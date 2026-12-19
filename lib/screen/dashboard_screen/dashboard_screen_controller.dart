@@ -314,6 +314,9 @@ class DashboardScreenController extends BaseController with GetSingleTickerProvi
   }
 
   void _onForegroundChanged(bool inForeground) {
+    if (inForeground && !_appInForeground) {
+      unawaited(FirebaseNotificationManager.instance.publishPushToken());
+    }
     _appInForeground = inForeground;
     _sendHeartbeat();
   }

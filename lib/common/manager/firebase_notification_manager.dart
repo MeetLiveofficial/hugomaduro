@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:package_info_plus/package_info_plus.dart';
+
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
@@ -143,10 +145,14 @@ class FirebaseNotificationManager {
 
     FirebaseMessaging.onMessage.listen((RemoteMessage message) {
       // If Notification has gone twice
-      if (notificationId == message.messageId) return;
+      if (message.messageId != null && notificationId == message.messageId) return;
       notificationId = message.messageId;
 
       final type = message.data['type'];
+      if (type == 'online_arrival_test') {
+        unawaited(_receiveTest(message, foreground: true));
+        return;
+      }
       if (type == 'online_arrival') {
         return;
       }
@@ -214,6 +220,10 @@ class FirebaseNotificationManager {
     });
 
     FirebaseMessaging.onMessageOpenedApp.listen((RemoteMessage message) {
+      if (message.data['type'] == 'online_arrival_test') {
+        unawaited(_receiveTest(message, foreground: false));
+        return;
+      }
       Loggers.info('User tapped the notification: ${message.data}');
       print('FirebaseMessaging.onMessageOpenedApp');
       if (message.data.isNotEmpty) {
@@ -226,6 +236,10 @@ class FirebaseNotificationManager {
             AndroidFlutterLocalNotificationsPlugin>();
     await androidPlugin?.createNotificationChannel(channel);
     await androidPlugin?.createNotificationChannel(callChannel);
+    final initial = await firebaseMessaging.getInitialMessage();
+    if (initial != null && initial.data['type'] == 'online_arrival_test') {
+      unawaited(_receiveTest(initial, foreground: false));
+    }
   }
 
   void unsubscribeToTopic({String? topic}) async {
@@ -251,12 +265,27 @@ class FirebaseNotificationManager {
     }
   }
 
-  void showNotification(RemoteMessage message, {bool isCall = false}) {
+  Future<void> _receiveTest(RemoteMessage message, {required bool foreground}) async {
+    final ref = message.data['test_ref'];
+    if (ref is! String || ref.isEmpty) return;
+    var mode = 'opened';
+    if (foreground) {
+      mode = 'foreground';
+      try {
+        await showNotification(message);
+      } catch (_) {
+        mode = 'display_error';
+      }
+    }
+    await UserService.instance.reportPush({'test_ref': ref, 'receipt_mode': mode});
+  }
+
+  Future<void> showNotification(RemoteMessage message, {bool isCall = false}) async {
     print('SHOW MESSAGE : ${message.toMap()}');
     int notificationId = DateTime.now().millisecondsSinceEpoch.remainder(100000);
     final activeChannel = isCall ? callChannel : channel;
 
-    flutterLocalNotificationsPlugin.show(
+    await flutterLocalNotificationsPlugin.show(
         id: notificationId,
         title: (message.data['title']) ?? message.notification?.title,
         body: (message.data['body'] as String?) ?? message.notification?.body,
@@ -278,6 +307,10 @@ class FirebaseNotificationManager {
   Future<void> handleNotification(String payload) async {
     final RemoteMessage message = RemoteMessage.fromMap(jsonDecode(payload));
     final dataType = message.data['type'];
+    if (dataType == 'online_arrival_test') {
+      await _receiveTest(message, foreground: false);
+      return;
+    }
     final dataString = message.data['notification_data'];
     print('DATA TYPE : $dataType');
     print('DATA STRING : $dataString');
@@ -597,7 +630,7 @@ class FirebaseNotificationManager {
     firebaseMessaging.onTokenRefresh.listen((token) {
       final usable = _realFcmToken(token);
       if (usable == null) return;
-      UserService.instance.syncDeviceToken(usable);
+      unawaited(publishPushToken());
     });
   }
 
@@ -614,6 +647,28 @@ class FirebaseNotificationManager {
     });
   }
 
+  Future<void> _reportRegistration(String session, String registration) async {
+    var permission = 'unknown';
+    var version = '—';
+    try {
+      final info = await PackageInfo.fromPlatform();
+      version = '${info.version}+${info.buildNumber}';
+      if (Firebase.apps.isNotEmpty) {
+        final settings = await firebaseMessaging.getNotificationSettings();
+        permission = settings.authorizationStatus.name;
+      }
+    } catch (_) {
+      // Preserve the registration result even if metadata is unavailable.
+    }
+    if (session != SessionManager.instance.getAuthToken()) return;
+    await UserService.instance.reportPush({
+      'platform': AppPlatform.isAndroid ? 'Android' : 'iOS',
+      'app_version': version,
+      'permission': permission,
+      'registration': registration,
+    });
+  }
+
   Future<void> _publishPushToken() async {
     if (kIsWeb) return;
     if (!SessionManager.instance.isLogin() ||
@@ -626,17 +681,26 @@ class FirebaseNotificationManager {
     } catch (e) {
       Loggers.error('FCM init: $e');
     }
-    if (Firebase.apps.isEmpty) return;
+    if (Firebase.apps.isEmpty) {
+      await _reportRegistration(session, 'firebase_unavailable');
+      return;
+    }
     _hookTokenRefresh();
+    var registration = 'no_token';
     for (var attempt = 0; attempt < 4; attempt++) {
       final token = await usablePushToken();
       if (session != SessionManager.instance.getAuthToken()) return;
-      if (token != null && await UserService.instance.syncDeviceToken(token)) {
-        return;
+      if (token != null) {
+        registration = 'sync_failed';
+        if (await UserService.instance.syncDeviceToken(token)) {
+          await _reportRegistration(session, 'synced');
+          return;
+        }
       }
       if (attempt == 3) break;
       await Future<void>.delayed(Duration(seconds: 2 + attempt));
     }
+    await _reportRegistration(session, registration);
     Loggers.error('publishPushToken: no se pudo registrar el dispositivo');
   }
 

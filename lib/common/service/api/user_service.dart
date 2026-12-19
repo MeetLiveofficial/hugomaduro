@@ -552,6 +552,18 @@ class UserService {
     return response.data ?? [];
   }
 
+  Future<void> reportPush(Map<String, String> fields) async {
+    if (!SessionManager.instance.hasAuthToken) return;
+    try {
+      await ApiService.instance.call<Map<String, dynamic>>(
+        url: WebService.user.pushDiagnostics,
+        param: fields,
+      );
+    } catch (e) {
+      Loggers.error('pushDiagnostics: ${e.runtimeType}');
+    }
+  }
+
   Future<bool> syncDeviceToken(String token) async {
     final value = token.trim();
     if (value.length < 80 || value.toLowerCase().startsWith('krimson')) {

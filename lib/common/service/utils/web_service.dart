@@ -176,6 +176,7 @@ class _User {
   String unBlockUser = "${apiURL}user/unBlockUser";
   String reportUser = "${apiURL}misc/reportUser";
   String fetchMyBlockedUsers = "${apiURL}user/fetchMyBlockedUsers";
+  String pushDiagnostics = "${apiURL}user/pushDiagnostics";
   String updateLastUsedAt = "${apiURL}user/updateLastUsedAt";
   String impressionCatalog = "${apiURL}user/impressionCatalog";
   String impressionRate = "${apiURL}user/impressionRate";
